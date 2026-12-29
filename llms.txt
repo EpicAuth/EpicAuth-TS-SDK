@@ -1,0 +1,46 @@
+# EpicAuth TypeScript SDK (`@epicauth/sdk`)
+
+> Official TypeScript/JavaScript SDK for [EpicAuth](https://epicauth.cc) — works seamlessly in **Node.js**, **Bun**, and **Browsers** (React, Next.js App Router with `output: "export"`, Vite) with Ed25519-verified sessions, single-instance lifecycle safety, frozen state snapshots, and typed errors.
+
+## Installation
+
+```bash
+bun add @epicauth/sdk
+# or
+npm install @epicauth/sdk
+```
+
+## Core Rules (Read Before Integrating)
+
+1. **Ask the user for real credentials**: Before generating final runnable code, ask the user for their `name`, `ownerid`, and `version` from **https://epicauth.cc/app** (API v1.3 does not require `secret`). Prefer `EPICAUTH_*` (Node/Bun) or `NEXT_PUBLIC_EPICAUTH_*` / `VITE_EPICAUTH_*` (browser) environment variables.
+2. **Single-Instance Session Lifecycle**: Construct `new EpicAuth(...)` **once** per application, call `await auth.init()` **once**, and reuse that same instance for all subsequent calls (`license`, `login`, `register`, `var`, `getVar`, `setVar`, `file`, `check`, `logout`, etc.). Internal session state (`#sessionId`) is private — never recreate the client per request or pass `session_id` manually.
+3. **Universal Runtime Support**: Bundlers automatically resolve `"browser"` in `package.json` `"exports"` to `@epicauth/sdk/browser` (zero Node.js built-ins, `exitOnError: false`, `Uint8Array` files, optional `hwid`). Node.js and Bun receive the full native client with HWID detection, `Buffer` files, and strict Ed25519 verification.
+
+## Minimal Quickstart
+
+```ts
+import EpicAuth, { type EpicAuthUserData } from "@epicauth/sdk";
+
+const auth = new EpicAuth({
+  name: process.env.EPICAUTH_APP_NAME!,
+  ownerid: process.env.EPICAUTH_OWNER_ID!,
+  version: process.env.EPICAUTH_APP_VERSION!,
+  exitOnError: false,
+});
+
+await auth.init();
+const user: EpicAuthUserData = await auth.license({
+  license: process.env.EPICAUTH_LICENSE!,
+});
+console.log(`Authenticated as ${user.username} (${user.subscription})`);
+```
+
+## Documentation
+
+- [AI Integration Guide](AGENTS.md): Mandatory rules for AI coding assistants (credential prompts, single-instance lifecycle, verified API quick-check).
+- [Getting Started](docs/getting-started.md): Installation, dashboard credentials from https://epicauth.cc/app, and Node.js / Bun / Next.js examples.
+- [Browser & Web Guide](docs/browser.md): React `AuthProvider` single-instance pattern, Next.js App Router (`output: "export"`), Vite, CORS/signature behavior, `Uint8Array` file downloads, and browser 2FA UI flow.
+- [Session Lifecycle & Safety](docs/session-lifecycle.md): Private `#sessionId` encapsulation, concurrent `init()` deduplication, frozen snapshots, and redacted inspection.
+- [API Reference](docs/api-reference.md): Complete method signatures, option interfaces, data models, and typed `EpicAuthError` hierarchy.
+- [Changelog](CHANGELOG.md): Version history and migration notes.
+- [README](README.md): Project overview and quickstart examples.

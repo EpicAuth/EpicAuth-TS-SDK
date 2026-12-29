@@ -1,20 +1,39 @@
 {
   "name": "@epicauth/sdk",
-  "version": "1.0.3",
-  "description": "EpicAuth SDK for Node.js and Bun",
+  "version": "1.1.0",
+  "description": "Official EpicAuth SDK for Node.js, Bun, and Browsers",
   "type": "module",
-  "main": "./dist/index.js",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "browser": {
+        "types": "./dist/browser.d.ts",
+        "import": "./dist/browser.js",
+        "require": "./dist/browser.cjs",
+        "default": "./dist/browser.js"
+      },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
       "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js",
+      "require": "./dist/browser.cjs",
+      "default": "./dist/browser.js"
     }
   },
   "files": [
     "dist",
+    "docs",
     "README.md",
+    "CHANGELOG.md",
+    "AGENTS.md",
+    "llms.txt",
     "LICENSE"
   ],
   "repository": {
@@ -22,8 +41,9 @@
     "url": "git+https://github.com/EpicAuth/EpicAuth-TS-SDK.git"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && bun build src/index.ts --outdir dist --format cjs --target node --entry-naming [name].cjs --packages external && bun build src/browser.ts --outdir dist --format cjs --target browser --entry-naming [name].cjs --packages external",
     "typecheck": "bunx tsc --noEmit",
+    "test": "bun test",
     "dev": "bun --watch src/index.ts"
   },
   "private": false,
@@ -31,11 +51,11 @@
   "dependencies": {
     "@noble/ed25519": "^3.1.0",
     "@noble/hashes": "^2.2.0",
-    "@types/qrcode": "^1.5.6",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "@types/qrcode": "^1.5.6",
     "typescript": "^7.0.2"
   }
 }

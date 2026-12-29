@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Build & Test (Node ${{ matrix.node-version }} + Bun)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["20", "22", "24"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Build ESM, CJS & Types
+        run: bun run build
+
+      - name: Run unit tests
+        run: bun test
+
+      - name: Verify Node.js ESM & CJS dist exports
+        run: |
+          node --input-type=module -e "import EpicAuth, { EpicAuthError, Client } from './dist/index.js'; import BrowserEpicAuth from './dist/browser.js'; if (!EpicAuth || !Client || !EpicAuthError || !BrowserEpicAuth) process.exit(1);"
+          node -e "const pkg = require('./dist/index.cjs'); if (!pkg.EpicAuth || !pkg.EpicAuthError) process.exit(1);"
