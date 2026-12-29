@@ -81,6 +81,11 @@ export interface ChatMessage {
     readonly timestamp: number;
 }
 
+export interface EpicAuthSessionSnapshot {
+    readonly sessionId: string;
+    readonly userData?: Readonly<EpicAuthUserData> | null;
+}
+
 /** Backward-compatible / cross-SDK type aliases */
 export type UserInfo = EpicAuthUserData;
 export type AppData = EpicAuthAppData;

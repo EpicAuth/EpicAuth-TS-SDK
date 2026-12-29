@@ -153,7 +153,98 @@ await auth.disable2fa({ code: "123456" });
 
 ---
 
-## 4. Common Mistakes to Avoid in Web Apps
+## 4. Preserving Sessions Across Page Reloads & Stateless Requests
+
+By default, `@epicauth/sdk` keeps `#sessionId` **in-memory only**. If you need sessions to survive page reloads or stateless server requests without hitting `"Session is not validated"`, choose the pattern matching your architecture:
+
+### Option A — Recommended (Server / BFF: Next.js Route Handlers, Express, Serverless)
+
+Keep the `sessionId` off the browser entirely by storing it in an **`HttpOnly; Secure; SameSite=Lax`** cookie set by your backend:
+
+```ts
+// Login route handler (e.g. app/api/auth/login/route.ts)
+import { cookies } from "next/headers";
+import EpicAuth from "@epicauth/sdk";
+
+export async function POST(req: Request) {
+  const { username, password } = await req.json();
+  const auth = new EpicAuth({
+    name: process.env.EPICAUTH_APP_NAME!,
+    ownerid: process.env.EPICAUTH_OWNER_ID!,
+    version: process.env.EPICAUTH_APP_VERSION!,
+    exitOnError: false,
+  });
+
+  await auth.init();
+  const user = await auth.login({ username, password });
+  const snapshot = auth.exportSession();
+
+  if (snapshot) {
+    (await cookies()).set("epicauth_sid", snapshot.sessionId, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+    });
+  }
+
+  return Response.json({ user });
+}
+
+// Subsequent authenticated request
+export async function GET() {
+  const sessionId = (await cookies()).get("epicauth_sid")?.value;
+  if (!sessionId) return new Response("Unauthorized", { status: 401 });
+
+  const auth = new EpicAuth({
+    name: process.env.EPICAUTH_APP_NAME!,
+    ownerid: process.env.EPICAUTH_OWNER_ID!,
+    version: process.env.EPICAUTH_APP_VERSION!,
+    exitOnError: false,
+  });
+
+  auth.restoreSession(sessionId);
+  const valid = await auth.check();
+  return Response.json({ valid });
+}
+```
+
+### Option B — Static SPA / Client-Only (`output: "export"`, Vite)
+
+When there is no backend server, persist `sessionId` in **`sessionStorage`** (automatically cleared when the browser tab closes) and validate it on mount with `restoreAndVerify()`:
+
+```tsx
+const SESSION_KEY = "epicauth_session_id";
+
+// On mount inside AuthProvider:
+const savedSessionId = sessionStorage.getItem(SESSION_KEY);
+if (savedSessionId) {
+  const stillValid = await client.restoreAndVerify(savedSessionId);
+  if (!stillValid) {
+    sessionStorage.removeItem(SESSION_KEY);
+    // client has already been cleared & re-initialized for a fresh login
+  }
+} else {
+  await client.init();
+}
+
+// After successful login:
+await client.login({ username, password });
+const snapshot = client.exportSession();
+if (snapshot) {
+  sessionStorage.setItem(SESSION_KEY, snapshot.sessionId);
+}
+
+// On logout:
+await client.logout();
+sessionStorage.removeItem(SESSION_KEY);
+```
+
+> **Security Warning:** Never store `sessionId` in `localStorage` or long-lived non-`HttpOnly` `document.cookie` cookies — any XSS vulnerability on the page could steal a persistent session token across browser restarts. Prefer `HttpOnly; Secure; SameSite=Lax` server cookies whenever a backend is available, or tab-scoped `sessionStorage` for purely static SPAs.
+
+---
+
+## 5. Common Mistakes to Avoid in Web Apps
 
 | Mistake | Correct Approach |
 |---|---|

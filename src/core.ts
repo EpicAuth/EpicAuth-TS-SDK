@@ -3,6 +3,7 @@ import type {
     Enable2faResult,
     EpicAuthAppData,
     EpicAuthOptions,
+    EpicAuthSessionSnapshot,
     EpicAuthSubscription,
     EpicAuthUserData,
 } from "./types/types.js";
@@ -191,6 +192,80 @@ export class EpicAuthCore {
      */
     get appData(): Readonly<EpicAuthAppData> | null {
         return this.app_data;
+    }
+
+    /**
+     * Explicit opt-in export of the active session snapshot for persistence
+     * (e.g., server-side `HttpOnly` cookies or browser `sessionStorage`).
+     * Returns `null` when the client is not initialized.
+     */
+    exportSession(): EpicAuthSessionSnapshot | null {
+        if (!this.#initialized || !this.#sessionId) {
+            return null;
+        }
+        return Object.freeze({
+            sessionId: this.#sessionId,
+            userData: this.userData,
+        });
+    }
+
+    /**
+     * Restore a previously exported session without calling `init()`.
+     * Accepts either a raw `sessionId` string or an `EpicAuthSessionSnapshot`.
+     *
+     * @throws {InvalidConfigError} If `sessionId` is empty or missing.
+     */
+    restoreSession(session: string | EpicAuthSessionSnapshot): void {
+        const rawSessionId = typeof session === "string" ? session : session?.sessionId;
+        if (typeof rawSessionId !== "string" || rawSessionId.trim().length === 0) {
+            throw new InvalidConfigError("A non-empty sessionId is required to restore a session");
+        }
+
+        this.#sessionId = rawSessionId.trim();
+        this.#initialized = true;
+        this.#initPromise = null;
+
+        if (typeof session === "object" && session !== null && "userData" in session) {
+            this.#userData = session.userData ? freezeUserData(session.userData) : null;
+        }
+    }
+
+    /**
+     * Clear local session state without making a network request.
+     */
+    clearSession(): void {
+        this.#sessionId = undefined;
+        this.#initialized = false;
+        this.#initPromise = null;
+        this.#userData = null;
+    }
+
+    /**
+     * Restore a previously saved session and verify it against the EpicAuth server.
+     *
+     * - Returns `true` if the restored session is still valid.
+     * - If invalid or verification throws, clears local state, optionally re-initializes
+     *   a fresh session (default `reinitOnFail: true`), and returns `false`.
+     */
+    async restoreAndVerify(
+        session: string | EpicAuthSessionSnapshot,
+        options?: { reinitOnFail?: boolean }
+    ): Promise<boolean> {
+        this.restoreSession(session);
+        try {
+            const valid = await this.check();
+            if (valid === true) {
+                return true;
+            }
+        } catch {
+            // Session expired, invalidated, or verification failed
+        }
+
+        this.clearSession();
+        if (options?.reinitOnFail !== false) {
+            await this.init();
+        }
+        return false;
     }
 
     /**

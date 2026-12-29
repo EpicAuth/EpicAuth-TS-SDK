@@ -38,6 +38,7 @@ export type {
     Enable2faResult,
     EpicAuthAppData,
     EpicAuthOptions,
+    EpicAuthSessionSnapshot,
     EpicAuthSubscription,
     EpicAuthUserData,
     ResolvedEpicAuthOptions,

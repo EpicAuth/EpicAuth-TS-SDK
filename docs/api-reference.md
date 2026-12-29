@@ -43,6 +43,10 @@ const auth = new EpicAuth(options: EpicAuthOptions);
 ### Session & Authentication
 - `init(): Promise<void>` — Initializes the session (deduplicates concurrent calls).
 - `checkinit()` / `checkInit(): Promise<void>` — Throws `NotInitializedError` if not initialized.
+- `exportSession(): EpicAuthSessionSnapshot | null` — Opt-in export of `{ sessionId, userData }` when initialized (or `null`).
+- `restoreSession(session: string | EpicAuthSessionSnapshot): void` — Restores a previously exported session locally without calling `init()` (throws `InvalidConfigError` if `sessionId` is empty).
+- `clearSession(): void` — Resets local session state (`#sessionId`, `#initialized`, `#userData`) without making a network request.
+- `restoreAndVerify(session: string | EpicAuthSessionSnapshot, options?: { reinitOnFail?: boolean }): Promise<boolean>` — Restores the session and verifies it via `check()`. If invalid, clears local state and (unless `reinitOnFail: false`) calls `init()` so the client is ready for a fresh login.
 - `login({ username, password, code?, hwid? }: LoginOptions): Promise<Readonly<EpicAuthUserData>>`
 - `license({ license, code?, hwid? }: LicenseOptions): Promise<Readonly<EpicAuthUserData>>`
 - `register({ username, password, license, hwid? }: RegisterOptions): Promise<Readonly<EpicAuthUserData>>`

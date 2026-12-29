@@ -20,6 +20,7 @@ import NodeEpicAuth, {
 } from "../src/index.js";
 import BrowserEpicAuth, {
     type Enable2faResult,
+    type EpicAuthSessionSnapshot,
 } from "../src/browser.js";
 
 ed.hashes.sha512 = (...msgs) => sha512(ed.etc.concatBytes(...msgs));
@@ -514,5 +515,146 @@ describe("EpicAuth SDK - Lifecycle, Crypto, Snapshots & API v1.3", () => {
         expect(Buffer.isBuffer(buf)).toBe(true);
         expect(buf.toString("utf-8")).toBe("payload-data");
         expect(node.getHWID().length).toBeGreaterThan(0);
+    });
+
+    test("exportSession(), restoreSession(), clearSession(), and toJSON() redaction", async () => {
+        const seenSessions: (string | null)[] = [];
+        const mockFetch = makeMockFetch((params) => {
+            const type = params.get("type");
+            if (type === "init") {
+                return Response.json({
+                    success: true,
+                    code: 200,
+                    message: "ok",
+                    sessionid: "exported_secret_sid_123",
+                });
+            }
+            seenSessions.push(params.get("sessionid"));
+            if (type === "login") {
+                return Response.json({
+                    success: true,
+                    code: 200,
+                    message: "ok",
+                    info: {
+                        username: "bob",
+                        ip: "10.0.0.1",
+                        hwid: "HWID-BOB",
+                        createdate: 1700000000,
+                        lastlogin: 1700000100,
+                        subscriptions: [
+                            {
+                                subscription: "vip",
+                                key: "KEY-VIP",
+                                expiry: "1893456000",
+                                timeleft: 5000,
+                                level: "2",
+                            },
+                        ],
+                    },
+                });
+            }
+            return Response.json({ success: true, code: 200, message: "ok" });
+        });
+
+        const clientA = new BrowserEpicAuth({
+            name: "App",
+            ownerid: "owner",
+            version: "1.0",
+            fetch: mockFetch,
+        });
+
+        expect(clientA.exportSession()).toBeNull();
+        await clientA.init();
+        await clientA.login({ username: "bob", password: "secret" });
+
+        const snapshot: EpicAuthSessionSnapshot | null = clientA.exportSession();
+        expect(snapshot).not.toBeNull();
+        expect(snapshot?.sessionId).toBe("exported_secret_sid_123");
+        expect(snapshot?.userData?.username).toBe("bob");
+        expect(Object.isFrozen(snapshot)).toBe(true);
+
+        // toJSON() and util.inspect() must never expose sessionId
+        expect(JSON.stringify(clientA)).not.toContain("exported_secret_sid_123");
+        expect(inspect(clientA)).not.toContain("exported_secret_sid_123");
+
+        // Restore into a fresh client using snapshot
+        const clientB = new BrowserEpicAuth({
+            name: "App",
+            ownerid: "owner",
+            version: "1.0",
+            fetch: mockFetch,
+        });
+        expect(() => clientB.restoreSession("")).toThrow(InvalidConfigError);
+        expect(() => clientB.restoreSession("   ")).toThrow(InvalidConfigError);
+        expect(() => clientB.restoreSession({ sessionId: "" })).toThrow(InvalidConfigError);
+
+        clientB.restoreSession(snapshot!);
+        expect(clientB.initialized).toBe(true);
+        expect(clientB.userData?.username).toBe("bob");
+        expect(Object.isFrozen(clientB.userData)).toBe(true);
+        expect(await clientB.check()).toBe(true);
+        expect(seenSessions[seenSessions.length - 1]).toBe("exported_secret_sid_123");
+
+        // clearSession() resets local state without making any network call
+        const callsBeforeClear = seenSessions.length;
+        clientB.clearSession();
+        expect(clientB.initialized).toBe(false);
+        expect(clientB.userData).toBeNull();
+        expect(clientB.exportSession()).toBeNull();
+        expect(seenSessions.length).toBe(callsBeforeClear);
+        await expect(clientB.check()).rejects.toBeInstanceOf(NotInitializedError);
+    });
+
+    test("restoreAndVerify() handles valid sessions and expired sessions with reinitOnFail", async () => {
+        // 1. Valid session -> returns true without calling init()
+        let initCalls = 0;
+        const validFetch = makeMockFetch((params) => {
+            const type = params.get("type");
+            if (type === "init") {
+                initCalls++;
+                return Response.json({ success: true, sessionid: "fresh_sid" });
+            }
+            if (type === "check" && params.get("sessionid") === "valid_sid") {
+                return Response.json({ success: true, message: "Session is validated" });
+            }
+            return Response.json({ success: false, message: "Session is not validated" });
+        });
+
+        const client1 = new BrowserEpicAuth({
+            name: "App",
+            ownerid: "owner",
+            version: "1.0",
+            fetch: validFetch,
+        });
+        expect(await client1.restoreAndVerify("valid_sid")).toBe(true);
+        expect(initCalls).toBe(0);
+        expect(client1.initialized).toBe(true);
+        expect(client1.exportSession()?.sessionId).toBe("valid_sid");
+
+        // 2. Expired session with default reinitOnFail (true) -> clears, re-inits, returns false
+        const client2 = new BrowserEpicAuth({
+            name: "App",
+            ownerid: "owner",
+            version: "1.0",
+            fetch: validFetch,
+        });
+        expect(await client2.restoreAndVerify("expired_sid")).toBe(false);
+        expect(initCalls).toBe(1);
+        expect(client2.initialized).toBe(true);
+        expect(client2.exportSession()?.sessionId).toBe("fresh_sid");
+
+        // 3. Expired session with reinitOnFail: false -> clears, does NOT re-init, returns false
+        const client3 = new BrowserEpicAuth({
+            name: "App",
+            ownerid: "owner",
+            version: "1.0",
+            fetch: validFetch,
+        });
+        expect(
+            await client3.restoreAndVerify("expired_sid", { reinitOnFail: false })
+        ).toBe(false);
+        expect(initCalls).toBe(1);
+        expect(client3.initialized).toBe(false);
+        expect(client3.exportSession()).toBeNull();
     });
 });

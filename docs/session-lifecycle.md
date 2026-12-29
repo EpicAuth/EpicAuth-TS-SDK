@@ -47,7 +47,22 @@ Reading `auth.userData` / `auth.user_data` or `auth.appData` / `auth.app_data` r
 
 ---
 
-## 5. Ed25519 Signature Verification & Anti-Replay
+## 5. Opt-In Session Export & Restoration
+
+By default, sessions live **in-memory only** — `#sessionId` stays private and redacted in `toJSON()`, `util.inspect()`, and logs.
+
+When you need to preserve an authenticated session across stateless server requests (BFF / Route Handlers / Express) or browser page reloads (static SPA), use the explicit opt-in session API:
+
+- **`auth.exportSession()`** — Returns `{ sessionId, userData }` (`EpicAuthSessionSnapshot`) when initialized, or `null` otherwise.
+- **`auth.restoreSession(session)`** — Accepts a raw `sessionId` string or an `EpicAuthSessionSnapshot` and restores local state without calling `init()`. Throws `InvalidConfigError` if `sessionId` is empty.
+- **`auth.clearSession()`** — Clears local state (`#sessionId`, `#initialized`, `#userData`) without sending a network request.
+- **`await auth.restoreAndVerify(session, { reinitOnFail = true })`** — Restores the session and validates it with `await auth.check()`. If the session expired or was revoked, it calls `clearSession()`, re-runs `await auth.init()` (unless `reinitOnFail: false`), and returns `false` so the client is immediately ready for a fresh login.
+
+See [Browser & Web Integration Guide](browser.md) for recommended storage patterns (`HttpOnly` server cookies vs. browser `sessionStorage`).
+
+---
+
+## 6. Ed25519 Signature Verification & Anti-Replay
 
 For all non-exempt API responses (`file`, `log`, `2faenable`, `2fadisable` are server-exempt), the SDK verifies:
 
